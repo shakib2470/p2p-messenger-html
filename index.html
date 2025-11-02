@@ -1,0 +1,174 @@
+<!DOCTYPE html>
+<html lang="bn">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>P2P Messenger</title>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Noto+Sans+Bengali:wght@400;700&display=swap');
+body{font-family:'Noto Sans Bengali',sans-serif;background:linear-gradient(135deg,#007bff,#4c00b0);color:white;margin:0;text-align:center;overflow-x:hidden;}
+h1{margin:25px 0 10px;font-size:30px;font-weight:700;}
+.box{background:rgba(255,255,255,0.15);border-radius:20px;width:90%;max-width:420px;margin:20px auto;padding:20px;box-shadow:0 4px 20px rgba(0,0,0,0.3);backdrop-filter:blur(8px);animation:fadeIn 0.8s ease;}
+@keyframes fadeIn{from{opacity:0;transform:translateY(10px);}to{opacity:1;transform:translateY(0);}}
+input,textarea{width:90%;padding:10px;margin:8px 0;border:none;border-radius:8px;outline:none;font-size:15px;}
+textarea{height:80px;}
+button{background:#00c4ff;border:none;color:white;padding:10px 20px;border-radius:10px;cursor:pointer;font-size:16px;transition:0.3s;}
+button:hover{background:#0094cc;}
+#messages{background:rgba(255,255,255,0.1);height:220px;overflow-y:auto;border-radius:10px;padding:10px;text-align:left;}
+.msg{background:rgba(255,255,255,0.2);margin:5px 0;padding:6px 8px;border-radius:8px;}
+.msg.self{background:rgba(0,255,255,0.3);text-align:right;}
+footer{font-size:13px;color:#d6e9ff;margin-top:30px;}
+#qrCanvas{margin-top:10px;}
+#videoPreview{width:100%;border-radius:10px;margin-top:10px;display:none;}
+</style>
+</head>
+<body>
+<h1>💬 P2P Messenger</h1>
+
+<div class="box">
+<p>নিজস্ব রুম আইডি শেয়ার করুন এবং সংযুক্ত হোন</p>
+<input type="text" id="peerId" readonly>
+<br>
+<button id="copyBtn">📋 কপি করুন</button>
+<button id="qrBtn">🔳 QR কোড দেখান/লুকান</button>
+<button id="scanBtn">📷 QR স্ক্যান</button>
+<canvas id="qrCanvas"></canvas>
+<video id="videoPreview"></video>
+<hr style="border-color:rgba(255,255,255,0.2)">
+<input type="text" id="connectId" placeholder="বন্ধুর রুম আইডি দিন">
+<button id="connectBtn">🔗 কানেক্ট</button>
+</div>
+
+<div class="box" id="chatBox" style="display:none;">
+<div id="messages"></div>
+<textarea id="msg" placeholder="বার্তা লিখুন..."></textarea><br>
+<button id="sendBtn">📨 পাঠান</button>
+<button id="voiceBtn">🎙️ ভয়েস</button><br><br>
+<button id="callBtn">📞 অডিও কল</button>
+<button id="videoBtn">🎥 ভিডিও কল</button>
+</div>
+
+<footer>© 2025 P2P Messenger | Developed by Shakib Hasan</footer>
+
+<script src="https://unpkg.com/peerjs@1.5.2/dist/peerjs.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrious/4.0.2/qrious.min.js"></script>
+<script src="https://unpkg.com/html5-qrcode/minified/html5-qrcode.min.js"></script>
+<script>
+// র্যান্ডম ৫ সংখ্যার রুম আইডি
+function generateRoomId(){ return Math.floor(10000+Math.random()*90000).toString(); }
+const roomId = generateRoomId();
+document.getElementById('peerId').value = roomId;
+
+const qr = new QRious({element:document.getElementById('qrCanvas'),size:160,background:'white',foreground:'#007bff',value:roomId});
+
+document.getElementById('copyBtn').onclick = ()=>{ navigator.clipboard.writeText(roomId); alert("✅ আইডি কপি হয়েছে!"); };
+document.getElementById('qrBtn').onclick = ()=>{
+  const canvas = document.getElementById('qrCanvas');
+  canvas.style.display = canvas.style.display==='none'?'block':'none';
+};
+
+// QR স্ক্যান
+document.getElementById('scanBtn').onclick = ()=>{
+  const video = document.getElementById('videoPreview');
+  video.style.display='block';
+  const html5QrCode = new Html5Qrcode("videoPreview");
+  html5QrCode.start({ facingMode: "environment" }, { fps: 10, qrbox: 250 },
+    qrCodeMessage => {
+      document.getElementById('connectId').value = qrCodeMessage;
+      html5QrCode.stop();
+      video.style.display='none';
+      alert("✅ QR স্ক্যান সফল!");
+    },
+    errorMessage => { /* স্ক্যান এরর */ }
+  ).catch(err=>alert("QR স্ক্যান শুরু করা যায়নি!"));
+};
+
+// PeerJS সার্ভার
+const peer = new Peer(roomId,{host:'p2p-signal-server.onrender.com',port:443,secure:true});
+let conn;
+
+document.getElementById('connectBtn').onclick = ()=>{
+  const fid = document.getElementById('connectId').value.trim();
+  if(!fid) return alert("বন্ধুর রুম আইডি দিন!");
+  conn = peer.connect(fid);
+  setupConn();
+};
+
+peer.on('connection', c=>{ conn=c; setupConn(); });
+
+function setupConn(){
+  document.getElementById('chatBox').style.display='block';
+  conn.on('data', msg=>{ addMsg(msg,false); playSound(); });
+  conn.on('open', ()=>addMsg("🔗 সংযোগ সফল!",false));
+}
+
+document.getElementById('sendBtn').onclick=()=>{
+  const text=document.getElementById('msg').value;
+  if(!text.trim())return;
+  conn.send(text);
+  addMsg(text,true);
+  document.getElementById('msg').value='';
+};
+
+function addMsg(m,self){
+  const div=document.createElement('div');
+  div.className='msg'+(self?' self':'');
+  div.textContent=m;
+  document.getElementById('messages').appendChild(div);
+  div.scrollIntoView();
+}
+
+function playSound(){
+  const a=new Audio('https://assets.mixkit.co/sfx/download/mixkit-message-pop-alert-2354.wav'); a.play();
+}
+
+// ভয়েস পাঠানো
+document.getElementById('voiceBtn').onclick=()=>{
+  navigator.mediaDevices.getUserMedia({audio:true}).then(stream=>{
+    const recorder=new MediaRecorder(stream); let chunks=[];
+    recorder.ondataavailable=e=>chunks.push(e.data);
+    recorder.onstop=()=>{
+      const blob=new Blob(chunks,{type:'audio/ogg;codecs=opus'});
+      blob.arrayBuffer().then(buf=>{ conn.send({voice:true,data:Array.from(new Uint8Array(buf))}); });
+      addMsg("🎤 ভয়েস পাঠানো হয়েছে",true);
+    };
+    recorder.start();
+    setTimeout(()=>recorder.stop(),3000);
+  });
+};
+
+// কল
+peer.on('call',call=>{
+  navigator.mediaDevices.getUserMedia({video:true,audio:true}).then(stream=>{
+    call.answer(stream);
+    call.on('stream',remote=>showVideo(remote));
+  });
+});
+document.getElementById('callBtn').onclick=()=>makeCall(false);
+document.getElementById('videoBtn').onclick=()=>makeCall(true);
+
+function makeCall(video){
+  navigator.mediaDevices.getUserMedia({video:video,audio:true}).then(stream=>{
+    const call=peer.call(document.getElementById('connectId').value,stream);
+    call.on('stream',remote=>showVideo(remote));
+  });
+}
+
+function showVideo(remote){
+  const v=document.createElement('video');
+  v.srcObject=remote; v.autoplay=true; v.style.width='90%'; v.style.borderRadius='10px'; v.style.margin='10px';
+  document.body.appendChild(v);
+}
+
+// ভয়েস মেসেজ গ্রহণ
+peer.on('connection',c=>{
+  c.on('data',msg=>{
+    if(msg.voice){
+      const audio=new Audio(URL.createObjectURL(new Blob([new Uint8Array(msg.data)],{type:'audio/ogg;codecs=opus'})));
+      audio.play(); addMsg("🎧 ভয়েস মেসেজ",false);
+    }
+  });
+});
+</script>
+</body>
+</html>
